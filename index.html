@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Parámetros de ultrasonido industrial</title>
+<style>
+:root{--bg:#eef1f4;--panel:#fff;--ink:#14202b;--mute:#5d6b78;--line:#cfd7de;--acc:#0b5d8f;--accink:#fff;--hi:#f2b705;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#10181f;--panel:#18232d;--ink:#e8eef3;--mute:#93a3b0;--line:#2c3b48;--acc:#5db6ee;--accink:#06202f;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#10181f;--panel:#18232d;--ink:#e8eef3;--mute:#93a3b0;--line:#2c3b48;--acc:#5db6ee;--accink:#06202f;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
+main{max-width:480px;margin:0 auto;padding:20px 16px 40px}
+h1{font-size:1.25rem;margin:0 0 4px;letter-spacing:-.01em}
+p.sub{margin:0 0 18px;color:var(--mute);font-size:.9rem}
+.seg{display:grid;grid-template-columns:1fr 1fr;border:2px solid var(--acc);border-radius:10px;overflow:hidden;margin-bottom:16px}
+.seg button{border:0;padding:12px;font:inherit;font-weight:600;background:transparent;color:var(--acc);cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--acc);color:var(--accink)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+label{display:block;font-weight:600;font-size:.9rem;margin-bottom:4px}
+input{width:100%;font:inherit;font-size:1.1rem;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+input:focus-visible,button:focus-visible{outline:3px solid var(--hi);outline-offset:2px}
+.row{margin-bottom:14px}
+.row:last-child{margin-bottom:0}
+dl{margin:0}
+.res{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+.res:last-child{border-bottom:0}
+dt{font-size:.9rem}dt small{display:block;color:var(--mute)}
+dd{margin:0;font-weight:700;font-size:1.1rem;text-align:right;font-variant-numeric:tabular-nums}
+.db{border-left:6px solid var(--hi);padding-left:10px}
+.err{color:#b3261e;font-weight:600;margin:0}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .err{color:#ff9a92}}
+</style>
+</head>
+<body>
+<main>
+<h1>Parámetros de ultrasonido industrial</h1>
+<p class="sub">Haz de ángulo: barrido, trayectoria, distancia superficial y nivel de escaneo.</p>
+
+<div class="seg" role="group" aria-label="Sistema de unidades">
+<button id="bSI" aria-pressed="true">SI (mm)</button>
+<button id="bUS" aria-pressed="false">US (in)</button>
+</div>
+
+<div class="card">
+<div class="row"><label for="esp" id="lEsp">Espesor (mm)</label><input id="esp" type="number" inputmode="decimal" step="any" min="0" placeholder="25"></div>
+<div class="row"><label for="ang">Ángulo (°)</label><input id="ang" type="number" inputmode="decimal" step="any" min="0" max="89.9" placeholder="60"></div>
+</div>
+
+<div class="card" id="out" aria-live="polite"><p class="sub" style="margin:0">Ingresa espesor y ángulo para ver los resultados.</p></div>
+</main>
+
+<script>
+(function(){
+  var sis = 'SI';
+  var cfg = {SI:{u:'mm', dec:1}, US:{u:'in', dec:3}};
+  var $ = function(id){return document.getElementById(id)};
+
+  // Igual que round_sig del script original: x decimales
+  function r(v, d){ return Number(v.toFixed(d)); }
+  var rad = function(a){return a*Math.PI/180};
+
+  function nivel(sa, s){
+    var t = s==='SI' ? [65,125,250,380] : [2.5,5,10,15];
+    var db = [14,19,29,39];
+    for (var i=0;i<4;i++){ if (sa <= t[i]) return db[i]; }
+    return null;
+  }
+
+  function fila(t, sub, v){
+    return '<div class="res"><dt>'+t+(sub?'<small>'+sub+'</small>':'')+'</dt><dd>'+v+'</dd></div>';
+  }
+
+  function calc(){
+    var e = parseFloat($('esp').value), a = parseFloat($('ang').value);
+    var out = $('out');
+    if (isNaN(e) || isNaN(a)) { out.innerHTML = '<p class="sub" style="margin:0">Ingresa espesor y ángulo para ver los resultados.</p>'; return; }
+    if (e <= 0 || a < 0 || a >= 90) { out.innerHTML = '<p class="err">El espesor debe ser mayor que 0 y el ángulo estar entre 0° y 89.9°.</p>'; return; }
+    var c = cfg[sis], d = c.dec, u = ' '+c.u;
+    var sd  = r(2*e*Math.tan(rad(a)), d);
+    var sa1 = r(e/Math.cos(rad(a)), d);
+    var sa2 = r(2*e/Math.cos(rad(a)), d);
+    var pa  = r(Math.sin(rad(a))*sa1, d);
+    var rg  = r(3*e/Math.cos(rad(a)), d);
+    var nv  = nivel(sa1, sis);
+    out.innerHTML = '<dl>' +
+      fila('Distancia de barrido (SD)', '', sd+u) +
+      fila('SD/2', '', (sd/2)+u) +
+      fila('Trayectoria angular (SA)', 'primera pierna', sa1+u) +
+      fila('Trayectoria angular (SA)', 'segunda pierna', sa2+u) +
+      fila('Distancia superficial (PA)', '', pa+u) +
+      fila('Rango de pantalla', '', rg+u) +
+      '<div class="res db"><dt>Nivel de escaneo</dt><dd>'+(nv===null?'Fuera de tabla':nv+' dB')+'</dd></div>' +
+      '</dl>';
+  }
+
+  function setSis(s){
+    sis = s;
+    $('bSI').setAttribute('aria-pressed', s==='SI');
+    $('bUS').setAttribute('aria-pressed', s==='US');
+    $('lEsp').textContent = 'Espesor ('+cfg[s].u+')';
+    $('esp').placeholder = s==='SI' ? '25' : '1.000';
+    calc();
+  }
+  $('bSI').onclick = function(){setSis('SI')};
+  $('bUS').onclick = function(){setSis('US')};
+  $('esp').oninput = calc; $('ang').oninput = calc;
+})();
+</script>
+</body>
+</html>
