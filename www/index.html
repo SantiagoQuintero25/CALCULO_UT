@@ -13,8 +13,9 @@ html{scroll-padding-top:env(safe-area-inset-top,0px)}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
 main{max-width:480px;margin:0 auto;padding:20px 16px 40px}
 h1{font-size:1.25rem;margin:0 0 4px;letter-spacing:-.01em}
+h2{font-size:1rem;margin:0 0 8px}
 p.sub{margin:0 0 18px;color:var(--mute);font-size:.9rem}
-.seg{display:grid;grid-template-columns:1fr 1fr;border:2px solid var(--acc);border-radius:10px;overflow:hidden;margin-bottom:16px}
+.seg{display:grid;grid-template-columns:repeat(var(--n,2),1fr);border:2px solid var(--acc);border-radius:10px;overflow:hidden}
 .seg button{border:0;padding:12px;font:inherit;font-weight:600;background:transparent;color:var(--acc);cursor:pointer}
 .seg button[aria-pressed="true"]{background:var(--acc);color:var(--accink)}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
@@ -31,6 +32,12 @@ dd{margin:0;font-weight:700;font-size:1.1rem;text-align:right;font-variant-numer
 .db{border-left:6px solid var(--hi);padding-left:10px}
 .err{color:#b3261e;font-weight:600;margin:0}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .err{color:#ff9a92}}
+svg{display:block;width:100%;height:auto}
+.mt{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:8px}
+.m{background:var(--bg);border-radius:8px;padding:10px 12px}
+.m span{display:block;font-size:.8rem;color:var(--mute)}
+.m b{font-size:1.1rem;font-variant-numeric:tabular-nums}
+.nota{font-size:.82rem;color:var(--mute);margin:10px 0 0}
 </style>
 </head>
 <body>
@@ -38,7 +45,7 @@ dd{margin:0;font-weight:700;font-size:1.1rem;text-align:right;font-variant-numer
 <h1>Parámetros de ultrasonido industrial</h1>
 <p class="sub">Haz de ángulo: barrido, trayectoria, distancia superficial y nivel de escaneo.</p>
 
-<div class="seg" role="group" aria-label="Sistema de unidades">
+<div class="seg" style="margin-bottom:16px" role="group" aria-label="Sistema de unidades">
 <button id="bSI" aria-pressed="true">SI (mm)</button>
 <button id="bUS" aria-pressed="false">US (in)</button>
 </div>
@@ -46,66 +53,101 @@ dd{margin:0;font-weight:700;font-size:1.1rem;text-align:right;font-variant-numer
 <div class="card">
 <div class="row"><label for="esp" id="lEsp">Espesor (mm)</label><input id="esp" type="number" inputmode="decimal" step="any" min="0" placeholder="25"></div>
 <div class="row"><label for="ang">Ángulo (°)</label><input id="ang" type="number" inputmode="decimal" step="any" min="0" max="89.9" placeholder="60"></div>
+<div class="row"><label id="lRango">Rango de pantalla</label>
+<div class="seg" style="--n:3" role="group" aria-labelledby="lRango"><button data-k="1" aria-pressed="false">×1</button><button data-k="2" aria-pressed="false">×2</button><button data-k="3" aria-pressed="true">×3</button></div></div>
 </div>
 
 <div class="card" id="out" aria-live="polite"><p class="sub" style="margin:0">Ingresa espesor y ángulo para ver los resultados.</p></div>
+
+<div id="graf" hidden>
+<div class="card">
+<h2>Trayectoria del haz</h2>
+<svg id="haz" viewBox="0 0 380 240" role="img" aria-label="Corte de la placa con el haz en V, distancia superficial y distancia de barrido"></svg>
+</div>
+<div class="card">
+<h2>Pantalla A-scan simulada</h2>
+<svg id="asc" viewBox="0 0 380 280" role="img" aria-label="Pantalla A-scan simulada con el pulso y los ecos que caben en el rango"></svg>
+<div class="mt" id="mA"></div>
+<p class="nota" id="nA"></p>
+</div>
+</div>
 </main>
 
 <script>
 (function(){
-  var sis = 'SI';
-  var cfg = {SI:{u:'mm', dec:1}, US:{u:'in', dec:3}};
-  var $ = function(id){return document.getElementById(id)};
+  var sis='SI',k=3,cfg={SI:{u:'mm',d:1},US:{u:'in',d:3}};
+  var $=function(i){return document.getElementById(i)};
+  function r(v,d){return Number(v.toFixed(d))}
+  function nivel(sa,s){var t=s==='SI'?[65,125,250,380]:[2.5,5,10,15],db=[14,19,29,39];for(var i=0;i<4;i++){if(sa<=t[i])return db[i]}return null}
+  function tx(x,y,an,fill,t,w,sz){return '<text x="'+x+'" y="'+y+'" text-anchor="'+an+'" font-size="'+(sz||12)+'" fill="'+fill+'"'+(w?' font-weight="500"':'')+'>'+t+'</text>'}
+  function ln(x1,y1,x2,y2,st,sw,da){return '<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" stroke="'+st+'" stroke-width="'+sw+'"'+(da?' stroke-dasharray="'+da+'"':'')+'/>'}
+  function fila(t,sub,v,cls){return '<div class="res '+(cls||'')+'"><dt>'+t+(sub?'<small>'+sub+'</small>':'')+'</dt><dd>'+v+'</dd></div>'}
+  function met(t,v){return '<div class="m"><span>'+t+'</span><b>'+v+'</b></div>'}
 
-  // Igual que round_sig del script original: x decimales
-  function r(v, d){ return Number(v.toFixed(d)); }
-  var rad = function(a){return a*Math.PI/180};
-
-  function nivel(sa, s){
-    var t = s==='SI' ? [65,125,250,380] : [2.5,5,10,15];
-    var db = [14,19,29,39];
-    for (var i=0;i<4;i++){ if (sa <= t[i]) return db[i]; }
-    return null;
+  function dibujaHaz(e,rad,d,u,sd,pa){
+    var sdR=2*e*Math.tan(rad),s=Math.min(260/sdR,140/e),top=60,x0=60,h=e*s,xm=x0+sdR*s/2,xe=x0+sdR*s,yb=top+h,y1=yb+22,y2=yb+48;
+    var g='<rect x="20" y="'+top+'" width="340" height="'+h+'" rx="2" fill="var(--bg)" stroke="var(--line)" stroke-width="1"/>';
+    [x0,xm,xe].forEach(function(x){g+=ln(x,top,x,y2,'var(--mute)',0.5,'3 3')});
+    g+='<polyline points="'+x0+','+top+' '+xm+','+yb+' '+xe+','+top+'" fill="none" stroke="#D85A30" stroke-width="2.5" stroke-linejoin="round"/>';
+    g+='<rect x="'+(x0-16)+'" y="'+(top-18)+'" width="26" height="18" rx="3" fill="var(--mute)"/>'+tx(x0-3,top-26,'middle','var(--mute)','Palpador');
+    g+=ln(x0,y1,xm,y1,'var(--acc)',1.5)+tx((x0+xm)/2,y1-6,'middle','var(--acc)','PA '+pa+' '+u,1);
+    g+=ln(x0,y2,xe,y2,'var(--ink)',1.5)+tx((x0+xe)/2,y2+16,'middle','var(--ink)','SD '+sd+' '+u,1);
+    g+=tx(24,top+h/2+4,'start','var(--mute)',e+' '+u);
+    
+    
+    $('haz').setAttribute('viewBox','0 0 380 '+Math.round(yb+80));
+    $('haz').innerHTML=g;
   }
 
-  function fila(t, sub, v){
-    return '<div class="res"><dt>'+t+(sub?'<small>'+sub+'</small>':'')+'</dt><dd>'+v+'</dd></div>';
+  function dibujaA(e,rad,d,u,ta1,ta2,rg){
+    var X0=30,W=320,Y0=50,H=180,base=Y0+H,g='<rect x="'+X0+'" y="'+Y0+'" width="'+W+'" height="'+H+'" rx="4" fill="var(--bg)" stroke="var(--line)" stroke-width="1"/>';
+    for(var i=1;i<10;i++)g+=ln(X0+W*i/10,Y0,X0+W*i/10,base,'var(--line)',0.5);
+    for(var j=1;j<5;j++)g+=ln(X0,Y0+H*j/5,X0+W,Y0+H*j/5,'var(--line)',0.5);
+    var ta3=r(3*e/Math.cos(rad),d);
+    var def=[{n:0,h:.85},{n:1,h:.7,l:'1ª pierna',v:ta1},{n:2,h:.5,l:'2ª pierna',v:ta2},{n:3,h:.3,l:'3er rebote',v:ta3}];
+    var ec=def.filter(function(x){return x.n<=k}),pts=[X0+','+base];
+    ec.forEach(function(x){var px=X0+W*x.n/k,w=x.n===0?3:5;pts.push(Math.max(X0,px-w)+','+base,px+','+(base-H*x.h),Math.min(X0+W,px+w)+','+base)});
+    pts.push((X0+W)+','+base);
+    g+='<polyline points="'+pts.join(' ')+'" fill="none" stroke="#1D9E75" stroke-width="2" stroke-linejoin="round"/>';
+    ec.forEach(function(x){
+      if(x.n===0){g+=tx(X0+8,Y0+14,'start','var(--mute)','Pulso');return}
+      var p=x.n/k,px=X0+W*p,b=p===1,an=b?'end':'middle',xx=b?px-4:px,y=base-H*x.h-8;
+      g+=tx(xx,y-14,an,'var(--mute)',x.l)+tx(xx,y,an,'var(--ink)',x.v+' '+u,1)});
+    for(var q=0;q<=10;q+=2)g+=tx(X0+W*q/10,base+18,q===0?'start':(q===10?'end':'middle'),'var(--mute)',String(r(rg*q/10,d)));
+    g+=tx(X0+W/2,base+40,'middle','var(--mute)','Trayectoria angular ('+u+')');
+    $('asc').innerHTML=g;
+    $('mA').innerHTML=met('Trayectoria angular, 1ª pierna',ta1+' '+u)+met('Trayectoria angular, 2ª pierna',ta2+' '+u)+met('Rango de pantalla',rg+' '+u)+met('Escala por división',r(rg/10,d)+' '+u);
+    $('nA').textContent={1:'Con ×1 solo se ve el eco de la 1ª pierna, pegado al borde derecho.',2:'Con ×2 se ven la 1ª y la 2ª pierna; la 2ª queda en el borde derecho.',3:'Con ×3 se ven las dos piernas y el tercer rebote en el borde.'}[k];
   }
 
   function calc(){
-    var e = parseFloat($('esp').value), a = parseFloat($('ang').value);
-    var out = $('out');
-    if (isNaN(e) || isNaN(a)) { out.innerHTML = '<p class="sub" style="margin:0">Ingresa espesor y ángulo para ver los resultados.</p>'; return; }
-    if (e <= 0 || a < 0 || a >= 90) { out.innerHTML = '<p class="err">El espesor debe ser mayor que 0 y el ángulo estar entre 0° y 89.9°.</p>'; return; }
-    var c = cfg[sis], d = c.dec, u = ' '+c.u;
-    var sd  = r(2*e*Math.tan(rad(a)), d);
-    var sa1 = r(e/Math.cos(rad(a)), d);
-    var sa2 = r(2*e/Math.cos(rad(a)), d);
-    var pa  = r(Math.sin(rad(a))*sa1, d);
-    var rg  = r(3*e/Math.cos(rad(a)), d);
-    var nv  = nivel(sa1, sis);
-    out.innerHTML = '<dl>' +
-      fila('Distancia de barrido (SD)', '', sd+u) +
-      fila('SD/2', '', (sd/2)+u) +
-      fila('Trayectoria angular (SA)', 'primera pierna', sa1+u) +
-      fila('Trayectoria angular (SA)', 'segunda pierna', sa2+u) +
-      fila('Distancia superficial (PA)', '', pa+u) +
-      fila('Rango de pantalla', '', rg+u) +
-      '<div class="res db"><dt>Nivel de escaneo</dt><dd>'+(nv===null?'Fuera de tabla':nv+' dB')+'</dd></div>' +
-      '</dl>';
+    var e=parseFloat($('esp').value),a=parseFloat($('ang').value),out=$('out'),gr=$('graf');
+    if(isNaN(e)||isNaN(a)){out.innerHTML='<p class="sub" style="margin:0">Ingresa espesor y ángulo para ver los resultados.</p>';gr.hidden=true;return}
+    if(e<=0||a<=0||a>=90){out.innerHTML='<p class="err">El espesor debe ser mayor que 0 y el ángulo estar entre 0° y 89.9°.</p>';gr.hidden=true;return}
+    var d=cfg[sis].d,u=cfg[sis].u,rad=a*Math.PI/180;
+    var sd=r(2*e*Math.tan(rad),d),sa1=r(e/Math.cos(rad),d),sa2=r(2*e/Math.cos(rad),d),pa=r(Math.sin(rad)*sa1,d),rg=r(k*e/Math.cos(rad),d),nv=nivel(sa1,sis);
+    out.innerHTML='<dl>'+
+      fila('Distancia de barrido (SD)','',sd+' '+u)+
+      fila('SD/2','',(sd/2)+' '+u)+
+      fila('Trayectoria angular','primera pierna',sa1+' '+u)+
+      fila('Trayectoria angular','segunda pierna',sa2+' '+u)+
+      fila('Distancia superficial (PA)','',pa+' '+u)+
+      fila('Rango de pantalla','×'+k,rg+' '+u)+
+      fila('Nivel de escaneo','',nv===null?'Fuera de tabla':nv+' dB','db')+'</dl>';
+    gr.hidden=false;
+    dibujaHaz(e,rad,d,u,sd,pa);
+    dibujaA(e,rad,d,u,sa1,sa2,rg);
   }
 
   function setSis(s){
-    sis = s;
-    $('bSI').setAttribute('aria-pressed', s==='SI');
-    $('bUS').setAttribute('aria-pressed', s==='US');
-    $('lEsp').textContent = 'Espesor ('+cfg[s].u+')';
-    $('esp').placeholder = s==='SI' ? '25' : '1.000';
-    calc();
+    sis=s;$('bSI').setAttribute('aria-pressed',s==='SI');$('bUS').setAttribute('aria-pressed',s==='US');
+    $('lEsp').textContent='Espesor ('+cfg[s].u+')';$('esp').placeholder=s==='SI'?'25':'1.000';calc();
   }
-  $('bSI').onclick = function(){setSis('SI')};
-  $('bUS').onclick = function(){setSis('US')};
-  $('esp').oninput = calc; $('ang').oninput = calc;
+  $('bSI').onclick=function(){setSis('SI')};
+  $('bUS').onclick=function(){setSis('US')};
+  Array.prototype.forEach.call(document.querySelectorAll('[data-k]'),function(b){
+    b.onclick=function(){k=+b.getAttribute('data-k');Array.prototype.forEach.call(document.querySelectorAll('[data-k]'),function(o){o.setAttribute('aria-pressed',o===b)});calc()}});
+  $('esp').oninput=calc;$('ang').oninput=calc;
 })();
 </script>
 </body>
